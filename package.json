@@ -1,0 +1,20 @@
+{
+  "name": "feedacky",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Annotate screenshots and export the comments as a prompt",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "jszip": "^3.10.2",
+    "multer": "^2.5.0"
+  }
+}
