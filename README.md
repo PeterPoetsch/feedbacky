@@ -9,6 +9,15 @@ npm start          # http://localhost:4400
 npm test
 ```
 
+## Access keys
+
+Nobody can see or add anything without a key.
+
+- **Admin**: sign in with the admin email and the fixed admin key. The key is created on the first start in `data/admin-key.txt`. To choose your own (at least 16 characters), edit that file or set `ADMIN_KEY`, then restart. This signs everyone out.
+- **Everyone else**: the admin creates a key per person under **Keys**. It is shown once. Revoking it blocks access immediately.
+
+Anyone with a key can view, add, edit and delete all projects. Only the admin can manage keys.
+
 ## Use
 
 1. Create a project, then drop, paste or choose screenshots. Each upload from the project page is one session.
@@ -30,8 +39,7 @@ npm test
 
 ## Data
 
-Everything is stored in `data/`. There is no login, so the server only listens on your machine.
-Setting `HOST=0.0.0.0` opens it to your network, where anyone can read and delete everything.
+Everything is stored in `data/`. The server only listens on your machine by default.
+Setting `HOST=0.0.0.0` opens it to your network. Keys are then sent unencrypted unless you put HTTPS in front of it.
 
-Settings: `PORT`, `HOST`, `DATA_DIR`.
-# feedbacky
+Settings: `PORT`, `HOST`, `DATA_DIR`, `ADMIN_KEY`, `ADMIN_EMAIL`.

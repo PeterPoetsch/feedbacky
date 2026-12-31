@@ -20,7 +20,7 @@ export async function api(url, { method = 'GET', body } = {}) {
     body: body && !isForm ? JSON.stringify(body) : body,
   });
   const data = res.status === 204 ? null : await res.json().catch(() => null);
-  if (!res.ok) throw new Error(data?.error ?? `Request failed (${res.status})`);
+  if (!res.ok) throw Object.assign(new Error(data?.error ?? `Request failed (${res.status})`), { status: res.status });
   return data;
 }
 

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createStore } from './store.js';
+import { createAuth } from './auth.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const MAX_FILE_MB = 25;
@@ -36,8 +37,9 @@ function cleanAnnotations(list) {
   });
 }
 
-export function createApp({ dataDir = path.join(here, 'data') } = {}) {
+export function createApp({ dataDir = path.join(here, 'data'), adminKey, adminEmail } = {}) {
   const store = createStore(dataDir);
+  const auth = createAuth(dataDir, { adminKey, adminEmail });
   const app = express();
   const upload = multer({
     storage: multer.memoryStorage(),
@@ -45,7 +47,7 @@ export function createApp({ dataDir = path.join(here, 'data') } = {}) {
     defParamCharset: 'utf8',
   });
 
-  // Local tool without a login: refuse requests that come from other websites
+  // Refuse requests that come from other websites
   // (cross-site form posts and DNS rebinding).
   app.use((req, res, next) => {
     const local = /^(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/;
@@ -61,6 +63,20 @@ export function createApp({ dataDir = path.join(here, 'data') } = {}) {
   app.use(express.json({ limit: '2mb' }));
   app.use(express.static(path.join(here, 'public')));
   app.get('/vendor/jszip.js', (req, res) => res.sendFile(path.join(here, 'node_modules/jszip/dist/jszip.min.js')));
+
+  // Everything under /api below this block needs a key.
+  app.post('/api/login', auth.login);
+  app.post('/api/logout', auth.logout);
+  app.use('/api', auth.requireUser);
+  app.get('/api/me', (req, res) => res.json(req.user));
+
+  app.use('/api/keys', auth.requireAdmin);
+  app.get('/api/keys', (req, res) => res.json(auth.listKeys()));
+  app.post('/api/keys', (req, res) => res.status(201).json(auth.createKey(cleanName(req.body?.name, 'Unnamed key'))));
+  app.delete('/api/keys/:id', (req, res) => {
+    auth.revokeKey(req.params.id);
+    res.status(204).end();
+  });
 
   app.get('/api/projects', (req, res) => res.json(store.list()));
   app.post('/api/projects', (req, res) => res.status(201).json(store.createProject(cleanName(req.body?.name, 'Untitled project'))));
@@ -106,7 +122,11 @@ export function createApp({ dataDir = path.join(here, 'data') } = {}) {
 
   app.get('/api/projects/:pid/shots/:shotId/image', (req, res) => {
     const shot = store.getShot(req.params.pid, req.params.shotId);
-    res.sendFile(shot.file, { root: store.imageDir(req.params.pid), maxAge: '1y', immutable: true });
+    res.sendFile(shot.file, {
+      root: store.imageDir(req.params.pid),
+      cacheControl: false,
+      headers: { 'Cache-Control': 'private, max-age=31536000, immutable' }, // private: no shared caches
+    });
   });
   app.put('/api/projects/:pid/shots/:shotId/annotations', (req, res) => {
     res.json(store.setAnnotations(req.params.pid, req.params.shotId, cleanAnnotations(req.body?.annotations)));
@@ -130,7 +150,11 @@ export function createApp({ dataDir = path.join(here, 'data') } = {}) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const port = Number(process.env.PORT) || 4400;
   const host = process.env.HOST || '127.0.0.1';
-  createApp({ dataDir: process.env.DATA_DIR }).listen(port, host, (err) => {
+  createApp({
+    dataDir: process.env.DATA_DIR,
+    adminKey: process.env.ADMIN_KEY,
+    adminEmail: process.env.ADMIN_EMAIL,
+  }).listen(port, host, (err) => {
     if (err) throw err;
     console.log(`Feedacky running on http://localhost:${port}`);
   });

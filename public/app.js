@@ -4,6 +4,7 @@ import { openEditor } from './editor.js';
 const root = document.getElementById('app');
 let cleanup = () => {};
 let renderId = 0;
+let me = null; // { role: 'admin' | 'user' } once signed in
 
 const date = (iso) => new Date(iso).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
 
@@ -24,6 +25,85 @@ function topbar(crumbs, ...actions) {
     h('nav', { class: 'crumbs' }, crumbs.map(([label, href]) => h('a', { href }, label))),
     h('div', { class: 'spacer' }),
     actions,
+    me?.role === 'admin' && h('a', { class: 'nav-link', href: '#/keys' }, 'Keys'),
+    me && h('button', { class: 'ghost', onclick: () => attempt(signOut) }, 'Sign out'),
+  );
+}
+
+async function signOut() {
+  await api('/api/logout', { method: 'POST' });
+  me = null;
+  route();
+}
+
+function loginView() {
+  const key = h('input', { type: 'password', required: true, autocomplete: 'current-password' });
+  const email = h('input', { type: 'email', autocomplete: 'username' });
+  const submit = (e) => {
+    e.preventDefault();
+    attempt(async () => {
+      me = await api('/api/login', { method: 'POST', body: { key: key.value, email: email.value } });
+      route();
+    });
+  };
+  root.replaceChildren(
+    topbar([]),
+    h(
+      'main',
+      { class: 'page' },
+      h(
+        'form',
+        { class: 'login', onsubmit: submit },
+        h('h1', {}, 'Enter your key'),
+        h('label', {}, 'Key', key),
+        h('label', {}, 'Email (admin only)', email),
+        h('button', { class: 'primary' }, 'Sign in'),
+      ),
+    ),
+  );
+  key.focus();
+}
+
+async function keysView(isCurrent, created) {
+  const keys = await api('/api/keys');
+  if (!isCurrent()) return;
+
+  const create = async () => {
+    const name = prompt('Who is this key for?');
+    if (!name?.trim()) return;
+    const entry = await api('/api/keys', { method: 'POST', body: { name } });
+    await keysView(isCurrent, entry);
+  };
+  const revoke = async (k) => {
+    if (!confirm(`Revoke the key for "${k.name}"? It stops working immediately.`)) return;
+    await api(`/api/keys/${k.id}`, { method: 'DELETE' });
+    await keysView(isCurrent);
+  };
+  const copy = async () => {
+    await navigator.clipboard.writeText(created.key);
+    toast('Key copied');
+  };
+
+  root.replaceChildren(
+    topbar([['Keys', '#/keys']], h('button', { class: 'primary', onclick: () => attempt(create) }, 'New key')),
+    h(
+      'main',
+      { class: 'page' },
+      h('h1', {}, 'Keys'),
+      created &&
+        h(
+          'div',
+          { class: 'new-key' },
+          h('p', {}, `Key for "${created.name}". Copy it now, it is not shown again.`),
+          h('code', {}, created.key),
+          h('button', { onclick: () => attempt(copy) }, 'Copy'),
+        ),
+      keys.length
+        ? h('ul', { class: 'keys' }, keys.map((k) =>
+            h('li', {}, h('strong', {}, k.name), h('span', {}, date(k.createdAt)), h('button', { class: 'ghost danger', onclick: () => attempt(() => revoke(k)) }, 'Revoke')),
+          ))
+        : h('p', {}, 'No keys yet. Create one for each person who should have access.'),
+    ),
   );
 }
 
@@ -190,7 +270,10 @@ export async function route() {
   cleanup = () => {};
   const [, pid, sid] = location.hash.match(/^#\/p\/([a-f0-9]+)(?:\/s\/([a-f0-9]+))?/) ?? [];
   try {
-    if (sid) {
+    me ??= await api('/api/me');
+    if (!isCurrent()) return;
+    if (location.hash === '#/keys') await keysView(isCurrent);
+    else if (sid) {
       const close = await openEditor(root, pid, sid, isCurrent);
       if (close && isCurrent()) cleanup = close;
       else close?.();
@@ -198,6 +281,11 @@ export async function route() {
     else await projectsView(isCurrent);
   } catch (err) {
     if (!isCurrent()) return;
+    if (err.status === 401) {
+      me = null;
+      loginView();
+      return;
+    }
     root.replaceChildren(topbar([]), h('main', { class: 'page' }, h('p', {}, err.message), h('a', { href: '#/' }, 'Back to projects')));
   }
 }
